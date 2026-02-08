@@ -2,7 +2,12 @@ import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { and, eq, sql } from 'drizzle-orm';
 
-import { deleteChatReqSchema, updateChatReqSchema } from '@/lib/api/schema';
+import {
+  deleteChatReqSchema,
+  updateChatReqSchema,
+  useChatReqSchema
+} from '@/lib/api/schema';
+import { getOwnedChat } from '@/lib/chat-data';
 import { db } from '@/lib/db';
 import { chatsTable } from '@/lib/db/schema';
 import { ragChat } from '@/lib/rag';
@@ -20,9 +25,8 @@ type RouteProps = {
 // Allow this function to run for max 25 seconds
 export const maxDuration = 25;
 
-export async function GET(req: NextRequest, { params }: RouteProps) {
-  const { userId: _userId } = await auth();
-  const userId = _userId ?? req.headers.get('x-userid');
+export async function GET(_req: NextRequest, { params }: RouteProps) {
+  const { userId } = await auth();
 
   if (!userId) {
     return NextResponse.json(
@@ -47,9 +51,12 @@ export async function GET(req: NextRequest, { params }: RouteProps) {
       );
     }
 
-    const chat = await db.query.chatsTable.findFirst({
-      where: and(eq(chatsTable.userId, userId), eq(chatsTable.id, params.id))
-    });
+    if (!useChatReqSchema.safeParse(params).success)
+      return NextResponse.json(
+        { status: 'error', message: 'Invalid chat ID' },
+        { status: 400 }
+      );
+    const chat = await getOwnedChat(userId, params.id);
 
     if (!chat) {
       return NextResponse.json(

@@ -1,12 +1,12 @@
 import { notFound } from 'next/navigation';
 import { auth } from '@clerk/nextjs/server';
 
-import { env } from '@/lib/env';
+import { useChatReqSchema } from '@/lib/api/schema';
+import { getChatMessages, getOwnedChat } from '@/lib/chat-data';
+import { ratelimit } from '@/lib/ratelimit';
 import ChatContainer from '@/components/chat-container';
 import ChatHeader from '@/components/chat-header';
 import ChatProvider from '@/components/chat-provider';
-
-import type { Chat, Messages } from '@/types';
 
 type ChatPageProps = {
   params: {
@@ -17,39 +17,22 @@ type ChatPageProps = {
 export default async function ChatPage({ params }: ChatPageProps) {
   const { userId } = await auth();
 
-  const [chatRes, msgRes] = await Promise.all([
-    fetch(`${env.NEXT_PUBLIC_URL}/api/chats/${params.id}`, {
-      headers: {
-        'x-userid': userId!,
-        'x-vercel-protection-bypass':
-          process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? 'default'
-      }
-    }),
-    fetch(
-      // TODO: temporarily set large limit to fetch all messages. fix later to use pagination
-      `${env.NEXT_PUBLIC_URL}/api/chats/${params.id}/messages?limit=100`,
-      {
-        headers: {
-          'x-userid': userId!,
-          'x-vercel-protection-bypass':
-            process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? 'default'
-        }
-      }
-    )
+  if (!userId || !useChatReqSchema.safeParse(params).success) notFound();
+
+  const [chatLimit, messageLimit] = await Promise.all([
+    ratelimit.chat.read.limit(userId),
+    ratelimit.messages.limit(userId)
   ]);
+  if (!chatLimit.success || !messageLimit.success) notFound();
 
-  if (!chatRes.ok || !msgRes.ok) return notFound();
-
-  const chat = (await chatRes.json()) as Extract<Chat, { status: 'success' }>;
-  const messages = (await msgRes.json()) as Extract<
-    Messages,
-    { status: 'success' }
-  >;
+  const chat = await getOwnedChat(userId, params.id);
+  if (!chat) notFound();
+  const messages = await getChatMessages(chat, 100);
 
   return (
-    <ChatProvider data={chat}>
+    <ChatProvider data={{ status: 'success', data: chat }}>
       <ChatHeader />
-      <ChatContainer initialMessages={messages.data} />
+      <ChatContainer initialMessages={messages} />
     </ChatProvider>
   );
 }

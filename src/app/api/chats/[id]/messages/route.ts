@@ -1,10 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
-import { and, eq } from 'drizzle-orm';
 
-import { db } from '@/lib/db';
-import { chatsTable } from '@/lib/db/schema';
-import { ragChat } from '@/lib/rag';
+import { messageLimitSchema, useChatReqSchema } from '@/lib/api/schema';
+import { getChatMessages, getOwnedChat } from '@/lib/chat-data';
 import { ratelimit } from '@/lib/ratelimit';
 
 import type { NextRequest } from 'next/server';
@@ -21,8 +19,7 @@ export const maxDuration = 25;
 export async function GET(req: NextRequest, { params }: RouteProps) {
   const { searchParams } = req.nextUrl;
 
-  const { userId: _userId } = await auth();
-  const userId = _userId ?? req.headers.get('x-userid');
+  const { userId } = await auth();
 
   if (!userId) {
     return NextResponse.json(
@@ -47,9 +44,20 @@ export async function GET(req: NextRequest, { params }: RouteProps) {
       );
     }
 
-    const chat = await db.query.chatsTable.findFirst({
-      where: and(eq(chatsTable.userId, userId), eq(chatsTable.id, params.id))
-    });
+    const amount = messageLimitSchema.safeParse(
+      searchParams.get('limit') ?? undefined
+    );
+    if (
+      !useChatReqSchema.safeParse(params).success ||
+      !amount.success ||
+      searchParams.getAll('limit').length > 1
+    ) {
+      return NextResponse.json(
+        { status: 'error', message: 'Invalid chat ID or limit' },
+        { status: 400 }
+      );
+    }
+    const chat = await getOwnedChat(userId, params.id);
 
     if (!chat) {
       return NextResponse.json(
@@ -58,12 +66,7 @@ export async function GET(req: NextRequest, { params }: RouteProps) {
       );
     }
 
-    const amount = searchParams.get('limit');
-
-    const messages = await ragChat.history.getMessages({
-      sessionId: params.id,
-      amount: amount ? parseInt(amount) : undefined
-    });
+    const messages = await getChatMessages(chat, amount.data);
 
     return NextResponse.json(
       { status: 'success', data: messages },
