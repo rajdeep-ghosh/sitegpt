@@ -5,13 +5,12 @@ import { desc, eq } from 'drizzle-orm';
 import { createChatReqSchema } from '@/lib/api/schema';
 import { db, kv, vc } from '@/lib/db';
 import { chatsTable } from '@/lib/db/schema';
+import { fetchPage } from '@/lib/fetch-page';
 import { ragChat } from '@/lib/rag';
 import { ratelimit } from '@/lib/ratelimit';
 import {
   awaitUntilIndexed,
   escapeLink,
-  extractSiteTitle,
-  isHTML,
   validationErrorMessage
 } from '@/lib/server-utils';
 
@@ -58,8 +57,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const isURLSupported = await isHTML(body.data.knowledge_src);
-    if (!isURLSupported) {
+    const page = await fetchPage(body.data.knowledge_src).catch(
+      () => undefined
+    );
+    if (page === undefined) {
+      return NextResponse.json(
+        { status: 'error', message: 'Unable to fetch a public HTML page' },
+        { status: 400, headers: ratelimitHeaders }
+      );
+    }
+    if (!page) {
       return NextResponse.json(
         {
           status: 'error',
@@ -77,7 +84,7 @@ export async function POST(req: NextRequest) {
     if (!isURLIndexed) {
       const { success } = await ragChat.context.add({
         type: 'html',
-        source: body.data.knowledge_src,
+        source: new Blob([page.html], { type: 'text/html' }),
         config: { chunkOverlap: 50, chunkSize: 200 },
         options: {
           namespace: escapeLink(body.data.knowledge_src),
@@ -92,7 +99,7 @@ export async function POST(req: NextRequest) {
       await kv.sadd('indexed_urls', body.data.knowledge_src);
     }
 
-    const siteTitle = await extractSiteTitle(body.data.knowledge_src);
+    const siteTitle = page.title;
     const [newChat] = await db
       .insert(chatsTable)
       .values({
