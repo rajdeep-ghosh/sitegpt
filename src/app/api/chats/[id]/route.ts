@@ -195,8 +195,15 @@ export async function DELETE(
       )
       .returning({ id: chatsTable.id });
 
+    if (!deletedData) {
+      return NextResponse.json(
+        { status: 'error', message: 'Not Found' },
+        { status: 404, headers: ratelimitHeaders }
+      );
+    }
+
     try {
-      await ragChat.history.deleteMessages({ sessionId: params.data.id });
+      await ragChat.history.deleteMessages({ sessionId: deletedData.id });
     } catch (err) {
       console.error(
         'Failed to delete chat history, but main deletion succeeded:',
