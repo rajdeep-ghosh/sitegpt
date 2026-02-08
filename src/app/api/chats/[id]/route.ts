@@ -88,7 +88,9 @@ export async function PATCH(req: NextRequest, { params: _params }: RouteProps) {
 
   try {
     const params = updateChatReqSchema.params.safeParse(_params);
-    const body = updateChatReqSchema.body.safeParse(await req.json());
+    const body = updateChatReqSchema.body.safeParse(
+      await req.json().catch(() => null)
+    );
 
     if (!params.success) {
       const errMsg = validationErrorMessage(params.error.issues);

@@ -12,7 +12,7 @@ const urlRegex =
   /^(https?:\/\/)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}(\/[^\s]*)?(\?[a-zA-Z0-9\-._~:/?#[\]@!$&'()*+,;=]*)?$/g;
 
 export const createChatReqSchema = z.object({
-  knowledge_src: z.string().regex(urlRegex, 'Invalid URL')
+  knowledge_src: z.string().max(2048).regex(urlRegex, 'Invalid URL')
 });
 
 export const updateChatReqSchema = {
@@ -20,7 +20,7 @@ export const updateChatReqSchema = {
     id: z.string().uuid()
   }),
   body: z.object({
-    title: z.string()
+    title: z.string().trim().min(1).max(256)
   })
 };
 
@@ -31,3 +31,27 @@ export const deleteChatReqSchema = z.object({
 export const useChatReqSchema = z.object({
   id: z.string().uuid()
 });
+
+export const useChatReqBodySchema = z
+  .object({
+    messages: z
+      .array(
+        z.object({
+          content: z.string().max(16000),
+          role: z.enum(['user', 'assistant'])
+        })
+      )
+      .min(1)
+      .max(101)
+  })
+  .refine(({ messages }) => {
+    const last = messages.at(-1);
+    return last?.role === 'user' && last.content.trim().length > 0;
+  });
+
+export const messageLimitSchema = z
+  .string()
+  .regex(/^[1-9]\d{0,2}$/)
+  .transform(Number)
+  .pipe(z.number().max(100))
+  .optional();

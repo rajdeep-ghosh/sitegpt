@@ -31,7 +31,9 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = createChatReqSchema.safeParse(await req.json());
+    const body = createChatReqSchema.safeParse(
+      await req.json().catch(() => null)
+    );
 
     if (!body.success) {
       const errMsg = validationErrorMessage(body.error.issues);
