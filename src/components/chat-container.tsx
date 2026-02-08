@@ -19,7 +19,11 @@ export default function ChatContainer({ initialMessages }: ChatContainerProps) {
 
   const { messages, input, handleInputChange, handleSubmit } = useChat({
     api: `/api/chats/${chat.data.id}/stream`,
-    body: { namespace: chat.data.siteUrl },
+    experimental_prepareRequestBody: ({ messages }) => ({
+      messages: messages
+        .slice(-1)
+        .map(({ role, content }) => ({ role, content }))
+    }),
     initialMessages
   });
 

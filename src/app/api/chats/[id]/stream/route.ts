@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { aiUseChatAdapter } from '@upstash/rag-chat/nextjs';
 
-import { useChatReqSchema } from '@/lib/api/schema';
+import { useChatReqBodySchema, useChatReqSchema } from '@/lib/api/schema';
+import { getOwnedChat } from '@/lib/chat-data';
 import { ragChat } from '@/lib/rag';
 import { ratelimit } from '@/lib/ratelimit';
 import { escapeLink, validationErrorMessage } from '@/lib/server-utils';
 
-import type { Message } from 'ai/react';
 import type { NextRequest } from 'next/server';
 
 type RouteProps = {
@@ -31,10 +31,9 @@ export async function POST(req: NextRequest, { params: _params }: RouteProps) {
 
   try {
     const params = useChatReqSchema.safeParse(_params);
-    const body = (await req.json()) as {
-      messages: Message[];
-      namespace: string;
-    };
+    const body = useChatReqBodySchema.safeParse(
+      await req.json().catch(() => null)
+    );
 
     if (!params.success) {
       const errMsg = validationErrorMessage(params.error.issues);
@@ -44,7 +43,7 @@ export async function POST(req: NextRequest, { params: _params }: RouteProps) {
       );
     }
 
-    const question = body.messages.at(-1)?.content;
+    const question = body.success && body.data.messages.at(-1)?.content.trim();
 
     if (!question) {
       return NextResponse.json(
@@ -68,9 +67,17 @@ export async function POST(req: NextRequest, { params: _params }: RouteProps) {
       );
     }
 
+    const chat = await getOwnedChat(userId, params.data.id);
+    if (!chat) {
+      return NextResponse.json(
+        { status: 'error', message: 'Not Found' },
+        { status: 404 }
+      );
+    }
+
     const response = await ragChat.chat(question, {
-      sessionId: params.data.id,
-      namespace: escapeLink(body.namespace),
+      sessionId: chat.id,
+      namespace: escapeLink(chat.siteUrl),
       streaming: true
     });
 
